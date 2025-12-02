@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Movie Posters — Vue Showcase</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js" defer></script>
+
+  <script defer>
+    document.addEventListener('DOMContentLoaded', () => {
+      
+      const API_URL = '';
+      const app = Vue.createApp({
+        data() {
+          return {
+            allItems: [],
+            currentIndex: null,
+          }
+        },
+        async created() {
+          try {
+            const res = await fetch(API_URL + '/api/topics');
+            if (!res.ok) throw new Error('Failed to load topics');
+            this.allItems = await res.json();
+          } catch (err) {
+            console.error('Error loading topics:', err);
+            this.allItems = [];
+          }
+          try {
+            const p = window.location.pathname || '/';
+            if (p.startsWith('/item')) {
+              const apiRes = await fetch(API_URL + '/api' + p);
+              if (apiRes.ok) {
+                const data = await apiRes.json();
+                const serverItem = data && (data.item || data);
+                if (serverItem) {
+                  const idx = this.allItems.findIndex(x => String(x.id) === String(serverItem.id));
+                  if (idx >= 0) {
+                    this.currentIndex = idx;
+                    return;
+                  }
+                }
+              }
+
+            
+              const parts = p.split('/').filter(Boolean);
+              if (parts.length >= 2) {
+                const maybeId = parts[1];
+                const idxLocal = this.allItems.findIndex(x => String(x.id) === String(maybeId));
+                if (idxLocal >= 0) this.currentIndex = idxLocal;
+              }
+            }
+          } catch (err) {
+            console.error('Error loading item from URL:', err);
+          }
+        },
+        computed: {
+          currentItem() {
+            return this.allItems[this.currentIndex] || null;
+          }
+        },
+        methods: {
+          selectItem(i) {
+            this.currentIndex = i;
+            const id = this.allItems[i] && this.allItems[i].id;
+            if (id !== undefined && id !== null) history.replaceState(null, '', '/item/' + id);
+            else history.replaceState(null, '', '/item');
+             const color = this.allItems[i] && this.allItems[i].textColor;
+            const el = document.querySelector('.detail-view');
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          },
+          closeDetail() {
+            this.currentIndex = null;
+             
+          },
+          async nextItem() {
+            if (this.allItems.length === 0 || this.currentIndex === null) return;
+            try {
+              const res = await fetch(API_URL + '/api/item/next');
+              if (res.ok) {
+                  const json = await res.json();
+                  const item = json && json.item;
+                  if (item) {
+                    const idx = this.allItems.findIndex(x => String(x.id) === String(item.id));
+                    if (idx >= 0) this.currentIndex = idx;
+                    history.pushState(null, '', '/item/' + item.id);
+                  }
+                } else {
+                this.currentIndex = (this.currentIndex + 1) % this.allItems.length;
+                  history.pushState(null, '', '/item/' + this.allItems[this.currentIndex].id);
+                }
+            } catch (err) {
+              console.error('Error calling /api/item/next:', err);
+              this.currentIndex = (this.currentIndex + 1) % this.allItems.length;
+            }
+          },
+
+          async prevItem() {
+            if (this.allItems.length === 0 || this.currentIndex === null) return;
+            try {
+              const res = await fetch(API_URL + '/api/item/prev');
+              if (res.ok) {
+                  const json = await res.json();
+                  const item = json && json.item;
+                  if (item) {
+                    const idx = this.allItems.findIndex(x => String(x.id) === String(item.id));
+                    if (idx >= 0) this.currentIndex = idx;
+                    history.pushState(null, '', '/item/' + item.id);
+                  }
+                } else {
+                this.currentIndex = (this.currentIndex - 1 + this.allItems.length) % this.allItems.length;
+                  history.pushState(null, '', '/item/' + this.allItems[this.currentIndex].id);
+                }
+            } catch (err) {
+              console.error('Error calling /api/item/prev:', err);
+              this.currentIndex = (this.currentIndex - 1 + this.allItems.length) % this.allItems.length;
+            }
+          },
+
+          youtubeEmbed(trailer) {
+            if (!trailer) return '';
+
+            if (trailer.includes('youtube.com/embed') || trailer.includes('youtube-nocookie.com')) return trailer;
+            let idMatch = trailer.match(/youtu\.be\/([A-Za-z0-9_-]{6,})/);
+
+            if (idMatch && idMatch[1]) return 'https://www.youtube.com/embed/' + idMatch[1];
+            idMatch = trailer.match(/[?&]v=([A-Za-z0-9_-]{6,})/);
+
+            if (idMatch && idMatch[1]) return 'https://www.youtube.com/embed/' + idMatch[1];
+            return 'https://www.youtube.com/embed/' + trailer;
+          }
+        ,
+          
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          const vm = app._instance && app._instance.proxy;
+          if (vm && vm.currentIndex !== null) vm.currentIndex = null;
+        }
+      });
+
+      function handlePath(path) {
+        const vm = app._instance && app._instance.proxy;
+        if (!vm) return;
+        try {
+          if (!path || path === '/' || path === '') {
+            vm.currentIndex = null;
+            return;
+          }
+          if (path.startsWith('/item')) {
+            const parts = path.split('/').filter(Boolean);
+            if (parts.length === 1) {
+              fetch(API_URL + '/api/item')
+                .then(r => r.ok ? r.json() : null)
+                .then(data => {
+                  const serverItem = data && (data.item || data);
+                  if (!serverItem) return;
+                  const idx = vm.allItems.findIndex(x => String(x.id) === String(serverItem.id));
+                  if (idx >= 0) vm.currentIndex = idx;
+                }).catch(()=>{});
+              return;
+            }
+            const action = parts[1];
+            if (action === 'next' || action === 'prev') {
+              fetch(API_URL + '/api/item/' + action)
+                .then(r => r.ok ? r.json() : null)
+                .then(data => {
+                  const serverItem = data && (data.item || data);
+                  if (!serverItem) return;
+                  const idx = vm.allItems.findIndex(x => String(x.id) === String(serverItem.id));
+                  if (idx >= 0) vm.currentIndex = idx;
+                }).catch(()=>{});
+              return;
+            }
+            const maybeId = action;
+            const idx = vm.allItems.findIndex(x => String(x.id) === String(maybeId));
+            if (idx >= 0) vm.currentIndex = idx;
+          }
+        } catch (err) {
+          
+        }
+      }
+
+      window.addEventListener('popstate', () => handlePath(window.location.pathname));
+
+      app.mount('#app');
+    });
+  </script>
+
+</head>
+<body>
+
+  <div id="app">
+
+    <h1 style="text-align:center; color:#1a5a96; margin-bottom:0.5rem;">Movie Posters</h1>
+  <p style="text-align:center; margin-top:0; margin-bottom:1rem; color:#555;">Click a poster to show the movie description</p>
+
+    <div class="gallery" v-if="currentIndex === null">
+      <div class="thumb" v-for="(item, i) in allItems" :key="i" @click="selectItem(i)" :title="item.title">
+        <img :src="item.img" :alt="item.title">
+      </div>
+    </div>
+
+    <div class="detail-view" v-else-if="currentIndex !== null">
+      <div class="detail-poster poster">
+        <img :src="currentItem.img" :alt="currentItem.title">
+      </div>
+
+      <div class="detail-info">
+        <h2>
+          <a v-if="currentItem.infoUrl" :href="currentItem.infoUrl" target="_blank" rel="noopener noreferrer">{{ currentItem.title }}</a>
+          <span v-else>{{ currentItem.title }}</span>
+        </h2>
+        <p>{{ currentItem.desc }}</p>
+      </div>
+
+      <div v-if="currentItem.trailer" style="width:100%; max-width:760px; margin-top:1rem;">
+        <div style="position:relative; padding-top:56.25%; background:#000; border-radius:8px; overflow:hidden;">
+          <iframe :src="youtubeEmbed(currentItem.trailer)" title="Trailer" style="position:absolute; inset:0; width:100%; height:100%; border:0;" allowfullscreen allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>
+        </div>
+      </div>
+
+      <div class="navigation">
+        <button @click="prevItem">Previous</button>
+        <button @click="nextItem">Next</button>
+      </div>
+
+      <div class="home" style="text-align:center; margin-top:1rem;">
+        <button style="background:#6c757d;" @click="closeDetail">Back to posters</button>
+      </div>
+    </div>
+
+    <footer>
+      <div class="footer-inner">
+        <span>A project by Léo Carouge</span>
+      </div>
+    </footer>
+
+  </div>
+
+  
+
+</body>
+</html>
